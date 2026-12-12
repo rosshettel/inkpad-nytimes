@@ -8,6 +8,25 @@ An unofficial New York Times reader for the **PocketBook InkPad Color 3** (PB743
 
 Desktop Qt screenshots using fictional stories and a sample illustration.
 
+## Compatibility
+
+Only the **InkPad Color 3** has been tested. Other ratings are estimates. The app relies on PocketBook’s Linux firmware with Qt 6 (built for 6.8.2) and Qt WebEngine for sign-in and article loading.
+
+| Device | Compatibility |
+|---|---|
+| InkPad Color 3 (PB743K3) | ✅ Confirmed |
+| Era Color (PB700K3) | 🟢 Strong candidate |
+| Verse Pro Color (PB634K3) | 🟢 Strong candidate |
+| InkPad Color 2 (PB743K2) | 🟡 Possible |
+| InkPad 4 (PB743G) | 🟡 Possible |
+| Era (PB700) | 🟡 Possible |
+| Verse Pro (PB634) | 🟡 Possible |
+| InkPad 3 / 3 Pro | 🔴 Unlikely |
+| InkPad X Pro / Eo | 🔴 Incompatible (Android) |
+| Kindle / Kobo | 🔴 Incompatible |
+
+Tried another model? [Report your results](https://github.com/rosshettel/inkpad-nytimes/issues/new) with the model, firmware version, and whether headlines, sign-in, and articles worked.
+
 ## Install
 
 1. Download [InkPadTimes.zip](https://github.com/rosshettel/inkpad-nytimes/releases/latest/download/InkPadTimes.zip) and unzip it on your computer.
