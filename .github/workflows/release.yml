@@ -1,0 +1,26 @@
+name: Publish release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          node tests/run.js
+          unzip -tq dist/InkPadTimes.zip
+          unzip -tq dist/InkPadTimes-source.zip
+      - name: Publish distribution files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "InkPad Times $GITHUB_REF_NAME" \
+            --notes "Download **InkPadTimes.zip** for the PocketBook InkPad Color 3 (PB743K3, Qt 6.8.2). See the [installation instructions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#install)."

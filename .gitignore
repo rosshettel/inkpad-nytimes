@@ -1,0 +1,11 @@
+build/
+.DS_Store
+profile/
+*.ini
+*.log
+.env
+.env.*
+__pycache__/
+screenshots/pbla-*.png
+screenshots/startup.png
+qml/Device.js
