@@ -1,0 +1,196 @@
+#include "network.h"
+#include <QGuiApplication>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QDebug>
+#include <cstdlib>
+#include <dlfcn.h>
+#include <netdb.h>
+#include <inkview.h>
+
+namespace {
+// Optional at load time, including on SDKs predating NetMgrPing.
+template<class T> T symbol(const char *name) {
+    auto fn = reinterpret_cast<T>(dlsym(RTLD_DEFAULT, name));
+    if (!fn) qWarning() << "Wi-Fi: missing" << name;
+    return fn;
+}
+
+bool routed() {
+    QFile routes(QStringLiteral("/proc/net/route"));
+    if (!routes.open(QIODevice::ReadOnly)) return false;
+    while (true) {
+        auto line = routes.readLine();
+        if (line.isEmpty()) return false; // procfs reports a size of zero
+        auto fields = line.simplified().split(' ');
+        if (fields.size() >= 8 && fields[1] == "00000000" && fields[7] == "00000000"
+            && (fields[3].toUInt(nullptr, 16) & 1)) return true;
+    }
+}
+
+// Only accessed on the serial worker, never on the Qt Quick thread.
+struct InkView {
+    decltype(&QueryNetwork) query = symbol<decltype(query)>("QueryNetwork");
+    decltype(&WiFiPower) power = symbol<decltype(power)>("WiFiPower");
+    decltype(&NetConnect) connect = symbol<decltype(connect)>("NetConnect");
+    int (*ping)() = symbol<int(*)()>("NetMgrPing");
+    bool connected = false;
+
+    bool link() {
+        int status = query();
+        bool up = status >= 0 && (status & NET_CONNECTED);
+        if (connected && !up) qWarning() << "Wi-Fi: disconnected" << status;
+        connected = up;
+        return up;
+    }
+
+    QString prepare(const QByteArray &host, const std::atomic_bool &cancelled, bool pulse) {
+        if (!query) return QStringLiteral("Wi-Fi status unavailable on this firmware.");
+        bool reconnect = !link();
+        if (reconnect) {
+            if (!power || !connect) return QStringLiteral("Enable Wi-Fi in Settings and retry.");
+            qInfo() << "Wi-Fi: connecting";
+            int powerStatus = power(1);
+            qInfo() << "Wi-Fi: WiFiPower(1)" << powerStatus;
+            if (cancelled) return {};
+            int result = connect(nullptr);
+            qInfo() << "Wi-Fi: NetConnect returned" << result;
+            if (result != NET_OK) return QStringLiteral("Couldn’t connect to Wi-Fi.");
+        }
+        if (pulse && !reconnect && routed()) return {};
+        // DHCP and resolv.conf can lag behind NET_OK. Refresh glibc's
+        // per-thread resolver after the route appears (as in KOReader).
+        bool route = false;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        while (!cancelled && elapsed.elapsed() < 10000) {
+            route = link() && routed();
+            if (route) {
+                static auto reset = [] {
+                    auto fn = dlsym(RTLD_DEFAULT, "res_init");
+                    return reinterpret_cast<int(*)()>(fn ? fn : dlsym(RTLD_DEFAULT, "__res_init"));
+                }();
+                if (reset) reset();
+                addrinfo hints{}, *addresses = nullptr;
+                hints.ai_family = AF_INET;
+                hints.ai_socktype = SOCK_STREAM;
+                int rc = getaddrinfo(host.constData(), nullptr, &hints, &addresses);
+                if (!rc) {
+                    freeaddrinfo(addresses);
+                    if (cancelled) return {};
+                    if (link() && routed()) {
+                        if (reconnect) qInfo() << "Wi-Fi: reconnected, route and DNS ready";
+                        return {};
+                    }
+                } else qWarning() << "Wi-Fi: DNS failure" << host << gai_strerror(rc);
+            }
+            QThread::msleep(route ? 1000 : 250);
+        }
+        return route ? QStringLiteral("DNS lookup failed. Check Wi-Fi.")
+                     : QStringLiteral("No Wi-Fi route. Check the connection.");
+    }
+};
+
+InkView &api() {
+    static InkView instance;
+    return instance;
+}
+}
+
+Network::Network() {
+    worker->moveToThread(&thread);
+    connect(&thread, &QThread::finished, worker, &QObject::deleteLater);
+    thread.start();
+    timer.setInterval(30000);
+    timer.setTimerType(Qt::PreciseTimer);
+    connect(&timer, &QTimer::timeout, this, &Network::heartbeat);
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState state) { setActive(state == Qt::ApplicationActive); });
+    connect(qGuiApp, &QCoreApplication::aboutToQuit, this, [this] { setActive(false); });
+}
+
+Network::~Network() {
+    setActive(false);
+    thread.quit();
+    // A firmware dialog or libc resolver may still be blocked. Never kill
+    // that thread inside InkView or tear down Qt underneath it.
+    if (!thread.wait(1500)) {
+        qWarning() << "Wi-Fi: exiting with native operation pending";
+        std::_Exit(0);
+    }
+}
+
+int Network::acquire(const QUrl &url) {
+    int id = ++serial;
+    leases.insert(id, {url.host().toLatin1(), {}, false});
+    if (active) check(id);
+    return id;
+}
+
+void Network::release(int id) {
+    auto lease = leases.take(id);
+    if (lease.check) *lease.check = true;
+    if (leases.isEmpty()) {
+        timer.stop();
+        if (ping) *ping = true;
+    }
+}
+
+void Network::setActive(bool value) {
+    if (active == value) return;
+    active = value;
+    if (!active) {
+        timer.stop();
+        if (ping) *ping = true;
+        for (auto &lease : leases)
+            if (lease.check) *lease.check = true;
+    } else {
+        qInfo() << "Wi-Fi: resumed, rechecking" << leases.size() << "leases";
+        for (int id : leases.keys()) check(id);
+    }
+}
+
+void Network::check(int id) {
+    auto &lease = leases[id];
+    auto token = lease.check = std::make_shared<std::atomic_bool>(false);
+    QMetaObject::invokeMethod(worker, [this, id, token, host = lease.host] {
+        if (*token) return;
+        auto error = api().prepare(host, *token, false);
+        QMetaObject::invokeMethod(this, [this, id, token, error] {
+            if (*token) return;
+            if (!error.isEmpty()) {
+                qWarning() << "Wi-Fi:" << error;
+                emit checked(id, error);
+                return;
+            }
+            if (!timer.isActive()) {
+                timer.start();
+                heartbeat();
+            }
+            // Resume checks must not replay a browser form or a running GET.
+            if (!leases[id].ready) {
+                leases[id].ready = true;
+                emit checked(id, {});
+            }
+        });
+    });
+}
+
+void Network::heartbeat() {
+    if (!active || leases.isEmpty() || (ping && !*ping)) return;
+    auto token = ping = std::make_shared<std::atomic_bool>(false);
+    QMetaObject::invokeMethod(worker, [this, token, host = leases.cbegin()->host] {
+        if (*token) return;
+        auto error = api().prepare(host, *token, true);
+        if (error.isEmpty() && api().ping && !*token) {
+            int status = api().ping();
+            qInfo() << "Wi-Fi: NetMgrPing" << status;
+        }
+        QMetaObject::invokeMethod(this, [this, token, error] {
+            if (token->exchange(true) || error.isEmpty()) return;
+            qWarning() << "Wi-Fi: reconnect failed:" << error;
+            for (int id : leases.keys())
+                if (leases.value(id).ready) emit checked(id, error);
+        });
+    });
+}

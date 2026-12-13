@@ -6,4 +6,4 @@ FetchContent_Declare(pocketbook-sdk-qt6
   GIT_REPOSITORY https://github.com/fstanis/pocketbook-sdk-qt6.git
   GIT_TAG main)
 FetchContent_MakeAvailable(pocketbook-sdk-qt6)
-pocketbook_add_app(InkPadTimes SOURCES src/main.cpp)
+pocketbook_add_app(InkPadTimes SOURCES src/main.cpp src/network.cpp)

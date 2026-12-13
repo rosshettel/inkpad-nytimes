@@ -51,14 +51,13 @@ Item {
         Item {
             id: feature
             width: parent.width; height: Math.floor(parent.height*0.37)
-            property bool hasPhoto: photo.status===Image.Ready
-            Image {
+            property bool hasPhoto: photo.ready
+            Photo {
                 id: photo
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width*0.49; height: parent.height-48
-                asynchronous: true; fillMode: Image.PreserveAspectCrop; clip: true
-                sourceSize.width: 760
-                source: front.lead.photo || ""
+                cover: true; clip: true
+                block: front.lead
             }
             Label {
                 anchors.verticalCenter: parent.verticalCenter

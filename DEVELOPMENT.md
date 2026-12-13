@@ -10,9 +10,17 @@ python3 tools/package.py build/sdk/InkPadTimes.app
 
 The result is `build/sdk/InkPadTimes.zip`. For QML or JavaScript changes, just rerun the packaging step. It converts `Extract.js` into `Script.js` for the browser callback. The launcher writes `Device.js` with the screen dimensions on startup.
 
-The initial release uses `sh tools/offline/build.sh` on macOS with Xcode Command Line Tools and Python 3. This experimental build writes `build/InkPadTimes.zip` using minimal Qt 6.8 ARM declarations and a small ELF linker. It does not verify symbols against the device SDK.
+Use the SDK build for the native Wi-Fi manager. The historical `tools/offline` linker lacks Qt's meta-object compiler and cannot build this version. If Docker on macOS reports a Git unstash error after fetching the SDK on a case-insensitive volume, configure again with `cmake -B build/sdk -DFETCHCONTENT_SOURCE_DIR_POCKETBOOK-SDK-QT6=/src/build/sdk/_deps/pocketbook-sdk-qt6-src` inside the container.
 
 Run `node tests/run.js` to check feed parsing, article extraction and pagination. For a desktop preview, copy `qml/` to a temporary folder, add `tests/Device.js` there and open `Main.qml` with Qt 6.8’s `qml` tool.
+
+## Wi-Fi
+
+`NetworkRequest.qml` holds a native `Network` lease for a GET or a WebEngine session. The worker serializes InkView calls, checks the IPv4 default route and resolves the destination. Qt stops the single 30-second keep-alive when the last lease is released or the app leaves the foreground. No Wi-Fi disconnect is issued. Chromium handles redirects, forms and embedded requests within a session. Only transient GET failures are retried, once. The 25-second UI connection deadline cancels the lease; a blocking InkView or libc call may still need to return before the worker can serve another request.
+
+After SDK configuration, run `sh tests/network.sh` on Linux with Qt 6 development tools, `pkg-config`, g++ and a default route. It exports mock InkView functions, resolves localhost, exercises the real timers and takes about a minute. Run `sh tests/network.sh -DWITHOUT_PING` to simulate older firmware.
+
+On a reader, start with Wi-Fi disabled, refresh, leave sign-in open for over a minute, interrupt the access point, then suspend and resume. Check `system/inkpad-nytimes/startup.log` for `Wi-Fi:` messages. Open a cached story and verify pings stop after any visible photos finish. Close during connection and check that user-enabled Wi-Fi remains available.
 
 ## Optional launcher icon
 

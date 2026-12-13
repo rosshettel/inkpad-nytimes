@@ -14,7 +14,7 @@ Window {
     property string mode: "front"
     property string message: ""
     property var pending: null
-    property var request: null
+    property string feedKey
     property bool sample: Device.demo
     property bool busy: mode==="loading"
     property string preparing: ""
@@ -37,7 +37,7 @@ Window {
     Timer {
         id: preload; interval: 750
         onTriggered: {
-            if (app.preparing || app.sample || (app.mode!=="front" && app.mode!=="reading")) return
+            if (app.preparing || app.sample || app.mode!=="front") return
             while (app.queue.length) {
                 var url=app.queue.shift().url
                 if (!Paper.isArticle(url) || store.cached(url,true)) continue
@@ -47,6 +47,7 @@ Window {
                 browser.item.start(url)
                 return
             }
+            if (browser.item) browser.item.cancel()
         }
     }
     function showEdition(data) {
@@ -56,6 +57,7 @@ Window {
         front.status="Updated "+Qt.formatTime(when,"h:mm AP")
     }
     function preview() {
+        feed.cancel()
         stopPreparing()
         sample=true
         front.page=0
@@ -68,9 +70,7 @@ Window {
         stopPreparing()
         online=false
         sample=Device.demo
-        var old=request
-        request=null
-        if (old) old.abort()
+        feed.cancel()
         front.section=index
         front.page=0
         front.stories=[]
@@ -81,37 +81,28 @@ Window {
             if (saved && saved.stories.length) showEdition(saved)
         } catch (e) {}
         if (Device.demo) { preview(); return }
-        front.status="Getting headlines…"
-        var xhr=new XMLHttpRequest()
-        request=xhr
-        xhr.open("GET","https://rss.nytimes.com/services/xml/rss/nyt/"+Paper.sections[index][1]+".xml")
-        xhr.onreadystatechange=function() {
-            if (xhr!==request || xhr.readyState!==XMLHttpRequest.DONE) return
-            request=null
-            timeout.stop()
-            var rows=xhr.status===200 ? Paper.parseFeed(xhr.responseText) : []
+        front.status="Checking Wi-Fi and getting headlines…"
+        feedKey=key
+        feed.start("https://rss.nytimes.com/services/xml/rss/nyt/"+Paper.sections[index][1]+".xml")
+    }
+    NetworkRequest {
+        id: feed
+        onFailed: function(message) {
+            front.status=(front.stories.length ? "Saved edition · " : "")+message
+        }
+        onReceived: function(text) {
+            var rows=Paper.parseFeed(text)
             if (!rows.length) {
                 front.status=front.stories.length ? "Saved edition · Refresh failed" : "Couldn’t load headlines. Check Wi-Fi."
                 return
             }
             var data={time:Date.now(),stories:rows}
             front.page=0
-            showEdition(data)
-            online=true
-            queuePage()
-            store.setValue(key,JSON.stringify(data))
+            app.showEdition(data)
+            app.online=true
+            app.queuePage()
+            store.setValue(app.feedKey,JSON.stringify(data))
             store.sync()
-        }
-        timeout.restart()
-        xhr.send()
-    }
-    Timer {
-        id: timeout; interval: 20000
-        onTriggered: {
-            var xhr=app.request
-            app.request=null
-            if (xhr) xhr.abort()
-            front.status=front.stories.length ? "Saved edition · Offline" : "No response. Check Wi-Fi and try again."
         }
     }
     function fail(text) {
@@ -120,6 +111,8 @@ Window {
         canvas.forceActiveFocus()
     }
     function showText(paragraphs) {
+        stopPreparing()
+        if (feed.lease) { feed.cancel(); front.status="Saved edition" }
         reader.pages=[]
         reader.page=0
         reader.paragraphs=paragraphs
@@ -210,7 +203,7 @@ Window {
             }
             Label {
                 width: parent.width; size: 39; horizontalAlignment: Text.AlignHCenter
-                text: app.busy ? "Preparing article…" : app.message
+                text: app.busy ? "Checking Wi-Fi and preparing article…" : app.message
             }
             Row {
                 spacing: 24; anchors.horizontalCenter: parent.horizontalCenter
@@ -234,11 +227,11 @@ Window {
             if (!url) return
             store.remember(url,paragraphs)
             if (app.busy && app.pending.url===url) app.showText(paragraphs)
-            preload.restart()
+            if (app.mode==="front") preload.restart()
         }
         function onProblem(message,skip) {
             app.preparing=""
-            if (app.busy) app.fail(message)
+            if (app.busy || app.mode==="login" || app.mode==="website") app.fail(message)
             else if (skip) preload.restart()
         }
         function onDone() {

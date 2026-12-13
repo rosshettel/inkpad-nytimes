@@ -108,6 +108,7 @@ function requestArticle(url, ticket) {
     fetch(url,{mode:"same-origin",credentials:"same-origin",redirect:"error",signal:job.controller.signal})
         .then(async function(response) {
             if (response.status===401 || response.status===403) return {state:"access"}
+            if (response.status===408 || response.status>=500) return {state:"transient"}
             if (!response.ok) return {state:"failed"}
             var html=await response.text()
             // A detached template keeps scripts and subresource loads inert.
@@ -116,6 +117,6 @@ function requestArticle(url, ticket) {
             return readArticle(template.content)
         })
         .then(function(result){job.result=result})
-        .catch(function(){job.result={state:"failed"}})
+        .catch(function(){job.result={state:"transient"}})
     return job.result
 }
