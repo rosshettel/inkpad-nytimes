@@ -1,5 +1,6 @@
 import QtQuick
 import QtCore
+import "Platform.js" as Platform
 
 Item {
     id: photo
@@ -12,14 +13,14 @@ Item {
     // One file per slot so saving a photo never rewrites the other images.
     Settings {
         id: catalog
-        location: "file:///mnt/ext1/system/inkpad-nytimes/photos.ini"
+        location: Platform.settingsFile("photos.ini")
     }
     Settings {
         id: disk
-        location: "file:///mnt/ext1/system/inkpad-nytimes/photo-0.ini"
+        location: Platform.settingsFile("photo-0.ini")
     }
     function selectSlot(slot) {
-        disk.location="file:///mnt/ext1/system/inkpad-nytimes/photo-"+slot+".ini"
+        disk.location=Platform.settingsFile("photo-"+slot+".ini")
     }
     // Qt.btoa converts its input to UTF-8, corrupting binary JPEG bytes.
     function dataUrl(buffer) {

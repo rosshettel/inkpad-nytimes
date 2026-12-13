@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import "Paper.js" as Paper
 import "Device.js" as Device
+import "Platform.js" as Platform
 import "Sample.js" as Sample
 
 Window {
@@ -10,7 +11,7 @@ Window {
     width: Device.width
     height: Device.height
     color: "white"
-    title: "InkPad Times"
+    title: Platform.title
     property string mode: "front"
     property string message: ""
     property var pending: null

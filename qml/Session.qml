@@ -1,5 +1,6 @@
 import QtQuick
 import QtWebEngine
+import "Platform.js" as Platform
 import "Script.js" as Script
 
 Item {
@@ -80,9 +81,9 @@ Item {
     }
     WebEngineProfile {
         id: times
-        storageName: "InkpadTimes"
+        storageName: Platform.profileName
         offTheRecord: false
-        persistentStoragePath: "/mnt/ext1/system/inkpad-nytimes/profile"
+        persistentStoragePath: Platform.directory+"/profile"
         httpCacheType: WebEngineProfile.MemoryHttpCache
         persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
     }

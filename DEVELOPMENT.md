@@ -14,6 +14,10 @@ Use the SDK build for the native Wi-Fi manager. The historical `tools/offline` l
 
 Run `node tests/run.js` to check feed parsing, article extraction and pagination. For a desktop preview, copy `qml/` to a temporary folder, add `tests/Device.js` there and open `Main.qml` with Qt 6.8’s `qml` tool.
 
+## Related project
+
+`rosshettel/kobo-nytimes` shares the UI, pagination and article extraction code. Keep portable fixes in separate commits from platform changes and release artifacts so they can be shared with `git cherry-pick -x`. `qml/Platform.js` holds the app name and storage paths; the launcher generates `Device.js` for screen dimensions and demo mode.
+
 ## Wi-Fi
 
 `NetworkRequest.qml` holds a native `Network` lease for a GET or a WebEngine session. The worker serializes InkView calls, checks the IPv4 default route and resolves the destination. Qt stops the single 30-second keep-alive when the last lease is released or the app leaves the foreground. No Wi-Fi disconnect is issued. Chromium handles redirects, forms and embedded requests within a session. Only transient GET failures are retried, once. The 25-second UI connection deadline cancels the lease; a blocking InkView or libc call may still need to return before the worker can serve another request.

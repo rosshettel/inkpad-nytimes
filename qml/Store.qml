@@ -1,7 +1,8 @@
 import QtCore
+import "Platform.js" as Platform
 
 Settings {
-    location: "file:///mnt/ext1/system/inkpad-nytimes/edition.ini"
+    location: Platform.settingsFile("edition.ini")
     property int typeSize: 45
     // Keep a bounded ring so a story lookup only decodes one article.
     function articleIndex() {
