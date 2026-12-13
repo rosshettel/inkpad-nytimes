@@ -120,7 +120,19 @@ Network::~Network() {
     }
 }
 
+void Network::prepareStartup(const QUrl &url) {
+    qInfo() << "Wi-Fi: requesting connectivity at startup";
+    startup = acquire(url);
+}
+
 int Network::acquire(const QUrl &url) {
+    // Hand the pending check to the feed, even if a cached cover requests
+    // a different host first. Never reuse a completed readiness result.
+    if (startup && leases[startup].host == url.host().toLatin1()) {
+        int id = startup;
+        startup = 0;
+        return id;
+    }
     int id = ++serial;
     leases.insert(id, {url.host().toLatin1(), {}, false});
     if (active) check(id);
@@ -128,6 +140,7 @@ int Network::acquire(const QUrl &url) {
 }
 
 void Network::release(int id) {
+    if (id == startup) startup = 0;
     auto lease = leases.take(id);
     if (lease.check) *lease.check = true;
     if (leases.isEmpty()) {
@@ -158,6 +171,11 @@ void Network::check(int id) {
         auto error = api().prepare(host, *token, false);
         QMetaObject::invokeMethod(this, [this, id, token, error] {
             if (*token) return;
+            if (id == startup) {
+                // No consumer yet: don't keep Wi-Fi awake on our own.
+                release(id);
+                return;
+            }
             if (!error.isEmpty()) {
                 qWarning() << "Wi-Fi:" << error;
                 emit checked(id, error);

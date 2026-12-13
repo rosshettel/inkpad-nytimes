@@ -43,6 +43,8 @@ int main(int argc, char **argv) {
         assert(error.isEmpty());
         ++ready;
     });
+    network.prepareStartup(url);
+    waitFor([] { return connects == 1; }); // no application GET submitted yet
     int first = network.acquire(url);
     int second = network.acquire(url);
     network.release(network.acquire(url));

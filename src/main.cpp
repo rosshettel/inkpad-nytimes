@@ -43,6 +43,7 @@ int main(int argc, char **argv) {
     initializeWebEngine();
     QGuiApplication app(argc,argv);
     Network network;
+    network.prepareStartup(QUrl(QStringLiteral("https://rss.nytimes.com")));
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("wifi"), &network);
     engine.addImportPath(QStringLiteral("/ebrmain/qml"));

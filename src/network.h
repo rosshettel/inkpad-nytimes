@@ -13,6 +13,7 @@ class Network : public QObject {
 public:
     Network();
     ~Network() override;
+    void prepareStartup(const QUrl &url);
     Q_INVOKABLE int acquire(const QUrl &url);
     Q_INVOKABLE void release(int id);
 
@@ -31,6 +32,7 @@ private:
     void heartbeat();
     QHash<int, Lease> leases;
     int serial = 0;
+    int startup = 0;
     bool active = true;
     QTimer timer;
     Token ping;
