@@ -7,6 +7,8 @@ Item {
     property int section: 0
     property int page: 0
     property string status: ""
+    property bool connecting: false
+    readonly property string displayStatus: connecting ? "Connecting to Wi-Fi…" : status
     property string editionDate: ""
     property var lead: stories[5*page] || ({})
     property int pages: Math.ceil(stories.length/5)
@@ -121,7 +123,7 @@ Item {
         width: parent.width-200; anchors.centerIn: parent; spacing: 52
         Label {
             width: parent.width; size: 48; horizontalAlignment: Text.AlignHCenter
-            text: front.status
+            text: front.displayStatus
         }
         Action {
             visible: front.status!=="Getting headlines…"
@@ -142,7 +144,7 @@ Item {
     Label {
         x: 252; y: parent.height-101; height: 92; width: parent.width-504
         horizontalAlignment: Text.AlignHCenter; size: 28; sans: true; maximumLineCount: 1
-        text: front.pages ? (front.page+1)+" / "+front.pages+"     ·     "+front.status : ""
+        text: front.pages ? (front.page+1)+" / "+front.pages+"     ·     "+front.displayStatus : ""
     }
     Action {
         x: parent.width-250; y: parent.height-101; width: 226; label: "Next  ›"

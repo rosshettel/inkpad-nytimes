@@ -18,7 +18,9 @@ Run `node tests/run.js` to check feed parsing, article extraction and pagination
 
 `NetworkRequest.qml` holds a native `Network` lease for a GET or a WebEngine session. The worker serializes InkView calls, checks the IPv4 default route and resolves the destination. Qt stops the single 30-second keep-alive when the last lease is released or the app leaves the foreground. No Wi-Fi disconnect is issued. Chromium handles redirects, forms and embedded requests within a session. Only transient GET failures are retried, once. The 25-second UI connection deadline cancels the lease; a blocking InkView or libc call may still need to return before the worker can serve another request.
 
-After SDK configuration, run `sh tests/network.sh` on Linux with Qt 6 development tools, `pkg-config`, g++ and a default route. It exports mock InkView functions, resolves localhost, exercises the real timers and takes about a minute. Run `sh tests/network.sh -DWITHOUT_PING` to simulate older firmware.
+After SDK configuration, run `sh tests/network.sh` on Linux with Qt 6 development tools, `pkg-config` and g++. It mocks InkView, routes and carrier state, resolves localhost, exercises the real timers and takes about a minute. Run `sh tests/network.sh -DWITHOUT_PING` to simulate older firmware.
+
+For app handoff, connect in another app and switch directly to InkPad Times. Expect “Getting headlines…” without a `NetConnect` call. The PB743K3 uses `eth0` for Wi-Fi. If InkView hasn't caught up, the manager accepts a default route on a wireless interface with carrier, still verifies DNS, and logs the fallback. Without either indication of connectivity it rechecks for 450 ms before powering on.
 
 On a reader, start with Wi-Fi disabled, refresh, leave sign-in open for over a minute, interrupt the access point, then suspend and resume. Check `system/inkpad-nytimes/startup.log` for `Wi-Fi:` messages. Open a cached story and verify pings stop after any visible photos finish. Close during connection and check that user-enabled Wi-Fi remains available.
 

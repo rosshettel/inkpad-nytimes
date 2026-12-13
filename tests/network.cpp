@@ -2,12 +2,13 @@
 #include "../src/network.h"
 #include <QGuiApplication>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QDebug>
 #include <cassert>
 
-static std::atomic_int power, connects, pings;
+static std::atomic_int power, connects, pings, queries;
 static std::atomic_bool up;
-extern "C" int QueryNetwork() { return up ? 0x0202 : 2; }
+extern "C" int QueryNetwork() { ++queries; return up ? 0x0202 : 2; }
 extern "C" int WiFiPower(int on) {
     assert(on == 1 && !up);
     ++power;
@@ -36,8 +37,42 @@ static void waitFor(auto condition, int limit = 3000) {
 
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
-    Network network;
     const QUrl url("https://localhost/test");
+    auto carrier = [](bool enabled) {
+        QFile file(QStringLiteral(NETWORK_FS_ROOT "/sys/class/net/eth0/carrier"));
+        assert(file.open(QIODevice::WriteOnly));
+        file.write(enabled ? "1\n" : "0\n");
+    };
+    for (int scenario = 0; scenario < 3; ++scenario) {
+        // Normal handoff, stale flags with a live route, then delayed flags.
+        up = scenario == 0;
+        carrier(scenario == 1);
+        queries = 0;
+        Network handoff;
+        bool ready = false;
+        QObject::connect(&handoff, &Network::connectingChanged, [] { assert(false); });
+        QObject::connect(&handoff, &Network::checked, [&](int, QString error) {
+            assert(error.isEmpty());
+            ready = true;
+        });
+        handoff.prepareStartup(url);
+        int id = handoff.acquire(url);
+        if (scenario == 2) {
+            waitFor([] { return queries > 0; });
+            up = true;
+        }
+        waitFor([&] { return ready; });
+        handoff.release(id);
+        assert(power == 0 && connects == 0);
+    }
+    up = false;
+    pings = 0;
+    Network network;
+    int transitions = 0;
+    QObject::connect(&network, &Network::connectingChanged, [&] {
+        ++transitions;
+        assert(network.isConnecting() == (transitions % 2 == 1));
+    });
     int ready = 0;
     QObject::connect(&network, &Network::checked, [&](int, QString error) {
         assert(error.isEmpty());
@@ -51,7 +86,7 @@ int main(int argc, char **argv) {
     bool responsive = false;
     QTimer::singleShot(10, [&] { responsive = !up; });
     waitFor([&] { return ready == 2; });
-    assert(responsive && connects == 1);
+    assert(responsive && connects == 1 && transitions == 2);
     network.release(first);
 #ifndef WITHOUT_PING
     waitFor([] { return pings == 1; });

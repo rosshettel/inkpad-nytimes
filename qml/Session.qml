@@ -131,7 +131,8 @@ Item {
         width: parent.width; height: 108; visible: session.interactive
         Label {
             x: 44; width: parent.width-310; height: 108; size: 31; sans: true
-            text: connection.checking ? "Checking Wi-Fi…" : view.url.toString().split("/")[2] || "The New York Times"
+            text: connection.manager && connection.manager.connecting ? "Connecting to Wi-Fi…"
+                  : connection.checking ? "Loading page…" : view.url.toString().split("/")[2] || "The New York Times"
         }
         Action {
             anchors.right: parent.right; width: 245; height: 108; label: "Done"

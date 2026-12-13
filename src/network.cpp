@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QDebug>
+#include <cstdio>
 #include <cstdlib>
 #include <dlfcn.h>
 #include <netdb.h>
@@ -16,15 +17,27 @@ template<class T> T symbol(const char *name) {
     return fn;
 }
 
-bool routed() {
-    QFile routes(QStringLiteral("/proc/net/route"));
+#ifndef NETWORK_FS_ROOT
+#define NETWORK_FS_ROOT ""
+#endif
+
+bool routed(bool requireWifi = false) {
+    QFile routes(QStringLiteral(NETWORK_FS_ROOT "/proc/net/route"));
     if (!routes.open(QIODevice::ReadOnly)) return false;
     while (true) {
         auto line = routes.readLine();
         if (line.isEmpty()) return false; // procfs reports a size of zero
         auto fields = line.simplified().split(' ');
-        if (fields.size() >= 8 && fields[1] == "00000000" && fields[7] == "00000000"
-            && (fields[3].toUInt(nullptr, 16) & 1)) return true;
+        if (fields.size() < 8 || fields[1] != "00000000" || fields[7] != "00000000"
+            || (fields[3].toUInt(nullptr, 16) & 0x201) != 1) continue; // UP, not REJECT
+        if (!requireWifi) return true;
+        // PB743K3's netagent runs wpa_supplicant on eth0. A stale route
+        // alone (or a USB networking route) must not suppress a reconnect.
+        const auto &iface = fields[0];
+        if (iface != "eth0" && !iface.startsWith("wlan")) continue;
+        QFile carrier(QStringLiteral(NETWORK_FS_ROOT "/sys/class/net/")
+                      + QString::fromLatin1(iface) + QStringLiteral("/carrier"));
+        if (carrier.open(QIODevice::ReadOnly) && carrier.readLine().trimmed() == "1") return true;
     }
 }
 
@@ -39,22 +52,36 @@ struct InkView {
     bool link() {
         int status = query();
         bool up = status >= 0 && (status & NET_CONNECTED);
-        if (connected && !up) qWarning() << "Wi-Fi: disconnected" << status;
-        connected = up;
+        if (!up && routed(true)) {
+            if (!connected)
+                std::fprintf(stderr, "Wi-Fi: reusing active wireless route (InkView %d)\n", status);
+            up = true;
+        }
+        if (up) connected = true;
         return up;
     }
 
-    QString prepare(const QByteArray &host, const std::atomic_bool &cancelled, bool pulse) {
+    QString prepare(const QByteArray &host, const std::atomic_bool &cancelled, bool pulse,
+                    auto setConnecting) {
         if (!query) return QStringLiteral("Wi-Fi status unavailable on this firmware.");
+        // InkView can briefly report no connection during task handoff.
         bool reconnect = !link();
+        for (int i = 0; reconnect && i < 3 && !cancelled; ++i) {
+            QThread::msleep(150);
+            reconnect = !link();
+        }
+        if (cancelled) return {};
         if (reconnect) {
+            if (connected) std::fprintf(stderr, "Wi-Fi: disconnected\n");
+            connected = false;
             if (!power || !connect) return QStringLiteral("Enable Wi-Fi in Settings and retry.");
-            qInfo() << "Wi-Fi: connecting";
+            setConnecting(true);
+            std::fprintf(stderr, "Wi-Fi: connecting\n");
             int powerStatus = power(1);
             qInfo() << "Wi-Fi: WiFiPower(1)" << powerStatus;
-            if (cancelled) return {};
-            int result = connect(nullptr);
-            qInfo() << "Wi-Fi: NetConnect returned" << result;
+            int result = cancelled ? NET_ABORTED : connect(nullptr);
+            setConnecting(false);
+            std::fprintf(stderr, "Wi-Fi: NetConnect returned %d\n", result);
             if (result != NET_OK) return QStringLiteral("Couldn’t connect to Wi-Fi.");
         }
         if (pulse && !reconnect && routed()) return {};
@@ -163,12 +190,22 @@ void Network::setActive(bool value) {
     }
 }
 
+QString Network::prepare(const QByteArray &host, const Token &token, bool pulse) {
+    return api().prepare(host, *token, pulse, [this, token](bool value) {
+        QMetaObject::invokeMethod(this, [this, token, value] {
+            if ((value && *token) || connecting == value) return;
+            connecting = value;
+            emit connectingChanged();
+        });
+    });
+}
+
 void Network::check(int id) {
     auto &lease = leases[id];
     auto token = lease.check = std::make_shared<std::atomic_bool>(false);
     QMetaObject::invokeMethod(worker, [this, id, token, host = lease.host] {
         if (*token) return;
-        auto error = api().prepare(host, *token, false);
+        auto error = prepare(host, token, false);
         QMetaObject::invokeMethod(this, [this, id, token, error] {
             if (*token) return;
             if (id == startup) {
@@ -199,7 +236,7 @@ void Network::heartbeat() {
     auto token = ping = std::make_shared<std::atomic_bool>(false);
     QMetaObject::invokeMethod(worker, [this, token, host = leases.cbegin()->host] {
         if (*token) return;
-        auto error = api().prepare(host, *token, true);
+        auto error = prepare(host, token, true);
         if (error.isEmpty() && api().ping && !*token) {
             int status = api().ping();
             qInfo() << "Wi-Fi: NetMgrPing" << status;

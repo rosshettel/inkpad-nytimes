@@ -10,7 +10,9 @@
 // A lease spans one transfer or one interactive WebEngine session.
 class Network : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool connecting READ isConnecting NOTIFY connectingChanged)
 public:
+    bool isConnecting() const { return connecting; }
     Network();
     ~Network() override;
     void prepareStartup(const QUrl &url);
@@ -18,6 +20,7 @@ public:
     Q_INVOKABLE void release(int id);
 
 signals:
+    void connectingChanged();
     void checked(int id, QString error);
 
 private:
@@ -27,6 +30,7 @@ private:
         Token check;
         bool ready = false;
     };
+    QString prepare(const QByteArray &host, const Token &token, bool pulse);
     void check(int id);
     void setActive(bool active);
     void heartbeat();
@@ -34,6 +38,7 @@ private:
     int serial = 0;
     int startup = 0;
     bool active = true;
+    bool connecting = false;
     QTimer timer;
     Token ping;
     QThread thread;

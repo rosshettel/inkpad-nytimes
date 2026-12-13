@@ -81,7 +81,7 @@ Window {
             if (saved && saved.stories.length) showEdition(saved)
         } catch (e) {}
         if (Device.demo) { preview(); return }
-        front.status="Checking Wi-Fi and getting headlines…"
+        front.status="Getting headlines…"
         feedKey=key
         feed.start("https://rss.nytimes.com/services/xml/rss/nyt/"+Paper.sections[index][1]+".xml")
     }
@@ -181,6 +181,7 @@ Window {
         }
         Front {
             id: front; anchors.fill: parent; visible: app.mode==="front"
+            connecting: feed.checking && !!feed.manager && feed.manager.connecting
             onPageChanged: app.queuePage()
             onSelectSection: function(index){app.loadSection(index)}
             onPreview: app.preview()
@@ -203,7 +204,8 @@ Window {
             }
             Label {
                 width: parent.width; size: 39; horizontalAlignment: Text.AlignHCenter
-                text: app.busy ? "Checking Wi-Fi and preparing article…" : app.message
+                text: !app.busy ? app.message : feed.manager && feed.manager.connecting
+                      ? "Connecting to Wi-Fi…" : "Preparing article…"
             }
             Row {
                 spacing: 24; anchors.horizontalCenter: parent.horizontalCenter
